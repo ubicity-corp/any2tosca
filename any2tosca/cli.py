@@ -21,9 +21,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from .companions import CompanionError, add_value_companions
 from .converter import ConversionResult, Conventions, Converter, build_caps_document, build_tosca_document
+from .finish import FinishError, check_finishing, finish_document
 from .formats import FORMATS, JSON_SCHEMA, KUBERNETES, OPENAPI, REDFISH, YANG, InputFormat, Normalized
+from .kubernetes import BaseTypeError
 from .split import SplitError, load_rules, skipped_definitions, split_schema
 from .yaml_utils import FoldedStr, dump_tosca_yaml
 
@@ -85,6 +89,18 @@ def _make_parser(
         help="Copy schema key KEY (typically a vendor extension, x-...) into the TOSCA "
              "metadata of the type or property it appears on; repeatable.",
     )
+    parser.add_argument(
+        "--base-types",
+        action="store_true",
+        help="Add the input format's base node types and derive the node types from them "
+             "(kubernetes: Resource and NamespacedResource, holding metadata).",
+    )
+    parser.add_argument(
+        "--manifest",
+        metavar="FILE",
+        help="Also write FILE, a YAML list of the node types in each file written, "
+             "with their metadata.",
+    )
     split = parser.add_argument_group("multi-output (several TOSCA files, packaged as a profile)")
     split.add_argument(
         "--split",
@@ -118,6 +134,8 @@ def _apply_format_defaults(fmt: InputFormat, args: argparse.Namespace) -> str | 
     if fmt.required_relationship_model and args.relationship_model != fmt.required_relationship_model:
         return (f"the {fmt.name} format requires the "
                 f"{fmt.required_relationship_model} relationship model.")
+    if args.base_types and fmt.base_types is None:
+        return f"the {fmt.name} format has no base types."
     if fmt.split_rules and not args.split:
         args.split = str(fmt.split_rules)
     if fmt.allow_skipped_refs:
@@ -205,15 +223,23 @@ def _report(result: ConversionResult, verbose: bool, path: Path) -> None:
         print(f"  ✓  {total} type(s): {', '.join(names)}")
 
 
-def _write_file(result: ConversionResult, stem: str, out_dir: Path) -> Path:
-    """Write a single ConversionResult to <out_dir>/<stem>.yaml (and companion _caps.yaml)."""
-    tosca_doc = build_tosca_document(
+def _document(result: ConversionResult) -> dict[str, Any]:
+    """The TOSCA document for one ConversionResult."""
+    return build_tosca_document(
         result.data_types,
         result.node_types,
         result.relationship_types or None,
         result.interface_types or None,
         result.imports or None,
     )
+
+
+def _write_file(result: ConversionResult, stem: str, out_dir: Path,
+                tosca_doc: dict[str, Any] | None = None) -> Path:
+    """Write a single ConversionResult to <out_dir>/<stem>.yaml (and companion _caps.yaml);
+    *tosca_doc*, when given, is its document already built (and finished)."""
+    if tosca_doc is None:
+        tosca_doc = _document(result)
     out_path = out_dir / f"{stem}.yaml"
     out_path.write_text(dump_tosca_yaml(tosca_doc), encoding="utf-8")
 
@@ -238,6 +264,18 @@ def _write_profile(names: list[str], profile: str, out_dir: Path) -> None:
         "CSAR-Version: 2.0\nCreated-By: any2tosca\nEntry-Definitions: profile.yaml\n",
         encoding="utf-8",
     )
+
+
+def _manifest_entry(tosca_doc: dict[str, Any]) -> dict[str, Any]:
+    """A written file's node types, each with its metadata."""
+    return {name: dict(decl.get("metadata") or {})
+            for name, decl in (tosca_doc.get("node_types") or {}).items()}
+
+
+def _write_manifest(manifest: dict[str, Any], path: Path) -> None:
+    path.write_text(yaml.safe_dump(manifest, sort_keys=False, default_flow_style=False),
+                    encoding="utf-8")
+    print(f"  → {path}")
 
 
 def _import_order(written: dict[str, list[str]]) -> list[str]:
@@ -299,20 +337,34 @@ def _run_split(
         print(f"Warning: {warning}", file=sys.stderr)
 
     converter = Converter()
-    for unit in split.units:
-        result = converter.convert_schema(
-            unit.document, unit.name, unit.node_type_names,
-            base_path=input_path.parent,
-            search_paths=search_paths,
-            source_path=Path(unit.filename),
-            documents=split.documents,
-            namespaces=split.namespaces,
-            node_types_by_file=split.node_types_by_file,
-            conventions=conventions,
-        )
+    converted = []
+    try:
+        check_finishing([u.name for u in split.units], rules.imports, rules.extend)
+        for unit in split.units:
+            result = converter.convert_schema(
+                unit.document, unit.name, unit.node_type_names,
+                base_path=input_path.parent,
+                search_paths=search_paths,
+                source_path=Path(unit.filename),
+                documents=split.documents,
+                namespaces=split.namespaces,
+                node_types_by_file=split.node_types_by_file,
+                conventions=conventions,
+            )
+            tosca_doc = _document(result)
+            finish_document(tosca_doc, unit.name, rules.imports, rules.extend)
+            converted.append((unit, result, tosca_doc))
+    except FinishError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    manifest: dict[str, Any] = {}
+    for unit, result, tosca_doc in converted:
         _report(result, args.verbose, Path(unit.tosca_file))
-        out_path = _write_file(result, unit.name, out_dir)
+        out_path = _write_file(result, unit.name, out_dir, tosca_doc)
         print(f"  → {out_path}")
+        manifest[unit.tosca_file] = _manifest_entry(tosca_doc)
+    if args.manifest:
+        _write_manifest(manifest, Path(args.manifest))
     if args.profile:
         _write_profile([u.tosca_file for u in split.units], args.profile, out_dir)
         print(f"  → {out_dir / 'profile.yaml'}")
@@ -346,12 +398,20 @@ def run(fmt: InputFormat, args: argparse.Namespace) -> int:
     search_paths = [Path(d) for d in args.include_dir]
     written = errors = 0
     profile_files: dict[str, list[str]] = {}   # written file → files it imports
+    manifest: dict[str, Any] = {}              # written file → its node types' metadata
 
     for path in input_files:
         normalized = _load_and_normalize(fmt, path)
         if normalized is None:
             errors += 1
             continue
+        if args.base_types:
+            try:
+                normalized = fmt.base_types(normalized)
+            except BaseTypeError as exc:
+                print(f"Error: {path.name}: {exc}", file=sys.stderr)
+                errors += 1
+                continue
         if args.split:
             return _run_split(normalized, conventions, args, path, search_paths, out_dir)
         root_schema = _by_value(normalized.root_schema, normalized.node_type_names, args)
@@ -367,14 +427,18 @@ def run(fmt: InputFormat, args: argparse.Namespace) -> int:
         _report(result, args.verbose, path)
         if not result.data_types and not result.node_types:
             continue
-        out_path = _write_file(result, path.stem, out_dir)
+        tosca_doc = _document(result)
+        out_path = _write_file(result, path.stem, out_dir, tosca_doc)
         print(f"  → {out_path}")
         written += 1
         profile_files[out_path.name] = list(result.imports.values())
+        manifest[out_path.name] = _manifest_entry(tosca_doc)
 
     if written == 0:
         print("No TOSCA files were written.", file=sys.stderr)
         return 1
+    if args.manifest:
+        _write_manifest(manifest, Path(args.manifest))
     if args.profile:
         _write_profile(_import_order(profile_files), args.profile, out_dir)
         print(f"  → {out_dir / 'profile.yaml'}")

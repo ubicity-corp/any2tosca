@@ -26,6 +26,8 @@ from typing import Any
 
 import yaml
 
+from .finish import FinishError, parse_extend, parse_imports
+
 __all__ = [
     "SplitError", "SplitRule", "SplitRules", "Unit", "SplitResult",
     "load_rules", "skipped_definitions", "split_schema",
@@ -59,9 +61,12 @@ class SplitRule:
 
 @dataclass(frozen=True)
 class SplitRules:
-    """An ordered list of split rules and the unit for unmatched definitions."""
+    """An ordered list of split rules and the unit for unmatched definitions,
+    with the declarations that finish the units' files (``finish.py``)."""
     rules: tuple[SplitRule, ...]
     default_unit: str | None = None
+    imports: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    extend: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
 
 def load_rules(source: Path | dict[str, Any]) -> SplitRules:
@@ -75,7 +80,7 @@ def load_rules(source: Path | dict[str, Any]) -> SplitRules:
         data = source
     if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
         raise SplitError("split rules must be a mapping with a 'rules' list")
-    unknown = set(data) - {"rules", "default_unit"}
+    unknown = set(data) - {"rules", "default_unit", "imports", "extend"}
     if unknown:
         raise SplitError(f"unknown split-rules keys: {', '.join(sorted(unknown))}")
 
@@ -95,7 +100,12 @@ def load_rules(source: Path | dict[str, Any]) -> SplitRules:
         if not skip and unit is None and "unit" not in pattern.groupindex:
             raise SplitError(f"rule {i}: give a 'unit' or a 'unit' named group in the pattern")
         rules.append(SplitRule(pattern, unit, entry.get("namespace"), skip))
-    return SplitRules(tuple(rules), data.get("default_unit"))
+    try:
+        imports = parse_imports(data["imports"]) if "imports" in data else {}
+        extend = parse_extend(data["extend"]) if "extend" in data else {}
+    except FinishError as exc:
+        raise SplitError(str(exc)) from exc
+    return SplitRules(tuple(rules), data.get("default_unit"), imports, extend)
 
 
 # ── Result ────────────────────────────────────────────────────────────────────

@@ -39,19 +39,20 @@ This is a Python package that converts JSON Schema documents (and Redfish, OpenA
 - `any2tosca/yang.py` — `YANGNormalizer`: converts YANG `.yang` files to a JSON-Schema-like dict via `pyang`.
 - `any2tosca/split.py` — `split_schema()`: divides one normalized root schema into units (one TOSCA file each) by regex split rules, rewrites `$ref`s within/across units, rejects or merges import cycles. Used by the `--split` CLI option; units are converted with `Converter.convert_schema(..., documents=, namespaces=, node_types_by_file=)`. User docs: `docs/splitting.md`.
 - `any2tosca/companions.py` — `add_value_companions()`: the by-value pre-pass for the `value` relationship model. Each `$ref` to a node-type schema (except a node type's own `allOf` base) is pointed at a `<Name>Value` copy that converts to a data type. With `--split`, definitions the rules skip are ignored.
-- `any2tosca/kubernetes.py` — `KubernetesNormalizer` (runs after `OpenAPIExtractor` under `oas2tosca --kubernetes`): single-entry group-version-kind list → map, drops `apiVersion`/`kind` from node types, marks `status` readOnly. Also `EXTENSION_METADATA` and `RULES_PATH` (packaged split rules `any2tosca/rules/kubernetes.yaml`, shipped as package data).
+- `any2tosca/kubernetes.py` — `KubernetesNormalizer` (runs after `OpenAPIExtractor` under `oas2tosca --kubernetes`): single-entry group-version-kind list → map, drops `apiVersion`/`kind` from node types, marks `status` readOnly, sets `namespaced` from `OpenAPIExtractor.collection_paths`. `add_base_types` (`--base-types`, the format's `InputFormat.base_types`): synthesizes `io.k8s.api.core.v1.Resource`/`NamespacedResource`, hoists `metadata`, gives each resource an `allOf` to one of them. Also `EXTENSION_METADATA` and `RULES_PATH` (packaged split rules `any2tosca/rules/kubernetes.yaml`, shipped as package data).
+- `any2tosca/finish.py` — the rules file's `imports` (unit → import entries) and `extend` (unit → type → TOSCA declarations merged into a generated type), parsed by `split.load_rules` into `SplitRules` and applied by `cli._run_split` to each unit's built document before any file is written.
 - `any2tosca/yaml_utils.py` — wraps PyYAML `yaml.dump` with a custom representer for folded-style multi-line strings.
 
 **Conversion flow** (`cli.run`):
 
 1. Collect the input files the format's extensions select.
 2. Load and normalize each (`InputFormat.load`, then its normalizers) → `Normalized(root_schema, node_type_names, top_level_name)`.
-3. Under the `value` relationship model, `add_value_companions` (with `--split`, ignoring the definitions the rules skip).
+3. With `--base-types`, the format's base-type step. Under the `value` relationship model, `add_value_companions` (with `--split`, ignoring the definitions the rules skip).
 4. With `--split` (one input): `split_schema` → units, each converted with the in-memory documents, namespaces and node types of all units. Otherwise `Converter.convert_schema(root_schema, top_level_name, node_type_names, base_path, search_paths, source_path, conventions=...)`:
    - Named definitions in `definitions`/`$defs` are processed first.
    - Top-level schema is added if it has `type: object` or `properties`.
    - Returns `ConversionResult` (data, node, relationship, interface and capability types, imports, `caps_file`).
-5. `build_tosca_document(...)` wraps in `tosca_definitions_version: tosca_2_0`; one YAML file per input or per unit, plus `<name>_caps.yaml` under `links`; `--profile` adds `profile.yaml` and `TOSCA.meta`.
+5. `build_tosca_document(...)` wraps in `tosca_definitions_version: tosca_2_0`; with `--split`, the rules' `imports`/`extend` finish each unit's document; one YAML file per input or per unit, plus `<name>_caps.yaml` under `links`; `--profile` adds `profile.yaml` and `TOSCA.meta`; `--manifest FILE` lists each file's node types and their metadata.
 
 **Key design decisions:**
 

@@ -80,23 +80,50 @@ class OpenAPIExtractor:
         return obj
 
     @staticmethod
-    def _resource_paths(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    def _resource_paths(doc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         """Path items that create and read back resources: both POST and GET."""
         return [
-            item for item in (doc.get("paths") or {}).values()
+            (path, item) for path, item in (doc.get("paths") or {}).items()
             if isinstance(item, dict) and "post" in item and "get" in item
         ]
 
+    def collection_paths(self, openapi_doc: dict[str, Any]) -> dict[str, list[str]]:
+        """
+        For each node-type schema (see ``extract``), the collection paths whose
+        ``POST`` body references it, in document order.
+        """
+        version = str(openapi_doc.get("openapi", openapi_doc.get("swagger", "")))
+        posted = self._posted_3x if version.startswith("3.") else self._posted_2x
+        paths: dict[str, list[str]] = {}
+        for path, item in self._resource_paths(openapi_doc):
+            for name in posted(item.get("post") or {}):
+                paths.setdefault(name, []).append(path)
+        return paths
+
+    @staticmethod
+    def _posted_3x(post: dict[str, Any]) -> list[str]:
+        """Schema names a POST operation takes as its requestBody (OpenAPI 3.x)."""
+        names = []
+        for media in (post.get("requestBody") or {}).get("content", {}).values():
+            ref = (media.get("schema") or {}).get("$ref", "")
+            if ref.startswith("#/components/schemas/"):
+                names.append(ref.split("/")[-1])
+        return names
+
+    @staticmethod
+    def _posted_2x(post: dict[str, Any]) -> list[str]:
+        """Schema names a POST operation takes as its body parameter (OpenAPI 2.0)."""
+        names = []
+        for param in post.get("parameters") or []:
+            if isinstance(param, dict) and param.get("in") == "body":
+                ref = (param.get("schema") or {}).get("$ref", "")
+                if ref.startswith("#/definitions/"):
+                    names.append(ref.split("/")[-1])
+        return names
+
     def _post_schema_names_3x(self, doc: dict[str, Any]) -> set[str]:
         """Return schema names posted as requestBody to a resource path (OpenAPI 3.x)."""
-        names: set[str] = set()
-        for path_item in self._resource_paths(doc):
-            post = path_item.get("post", {})
-            for media in post.get("requestBody", {}).get("content", {}).values():
-                ref = media.get("schema", {}).get("$ref", "")
-                if ref.startswith("#/components/schemas/"):
-                    names.add(ref.split("/")[-1])
-        return names
+        return set(self.collection_paths(doc))
 
     # ── OpenAPI 2.0 (Swagger) ─────────────────────────────────────────────────
 
@@ -111,14 +138,7 @@ class OpenAPIExtractor:
 
     def _post_schema_names_2x(self, doc: dict[str, Any]) -> set[str]:
         """Return schema names posted as body parameters to a resource path (OpenAPI 2.0)."""
-        names: set[str] = set()
-        for path_item in self._resource_paths(doc):
-            for param in path_item.get("post", {}).get("parameters", []):
-                if param.get("in") == "body":
-                    ref = param.get("schema", {}).get("$ref", "")
-                    if ref.startswith("#/definitions/"):
-                        names.add(ref.split("/")[-1])
-        return names
+        return set(self.collection_paths(doc))
 
     # ── Schema normalization ───────────────────────────────────────────────────
 

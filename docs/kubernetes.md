@@ -66,8 +66,31 @@ Each resource node type:
 
   A schema the specification gives several group-version-kinds (`DeleteOptions`,
   `WatchEvent`) keeps them as a list;
+- carries `namespaced` as metadata: `true` when the resource is created in a
+  namespace (a collection path under `/namespaces/{namespace}/` creates it),
+  `false` for a cluster-scoped resource such as `Namespace` or `StorageClass`;
 - has no `apiVersion` or `kind` property, since the type determines both;
 - declares `status` as an attribute, since Kubernetes sets it.
+
+## Base types
+
+`--base-types` adds two node types to `core.yaml` and derives every resource
+from one of them:
+
+| Type | Derives from | Declares |
+|---|---|---|
+| `Resource` | (nothing) | the `metadata` property (`meta:ObjectMeta`) |
+| `NamespacedResource` | `Resource` | nothing of its own |
+
+A resource whose `namespaced` is `true` derives from `NamespacedResource`, any
+other from `Resource`, and declares no `metadata` of its own. The resources
+declare it with one type and descriptions that reword the standard object
+metadata text; `Resource` carries the description most of them use. A
+resource's companion data type derives from the companion of its base
+(`ConfigMapValue` from `NamespacedResourceValue`).
+
+What a profile adds to the base types, such as their parent and what a
+resource is placed on, goes in the rules file (see *A finished profile*).
 
 ## Metadata from extensions
 
@@ -78,7 +101,8 @@ Each resource node type:
 | `x-kubernetes-list-map-keys` | list properties | the keys that identify an entry of a `map` list |
 | `x-kubernetes-map-type` | map properties | `atomic` or `granular`: how the map merges |
 
-Other `x-kubernetes-*` extensions are not copied.
+Other `x-kubernetes-*` extensions are not copied. `namespaced`, on node
+types, is added by the conversion (see *Node types*).
 
 ## Resources inside other schemas
 
@@ -98,6 +122,41 @@ derives from `string`. Integer formats (`int32`, `int64`) add no range check.
 
 The generated files hold the Kubernetes types as the specification defines
 them. A profile that deploys resources adds its own types and lifecycle
-operations on top, such as the base resource types, requirements between
-resources and the scripts that apply them; the published `io.kubernetes`
-profiles describe how they are generated and finished in their `GENERATING.md`.
+operations on top, such as requirements between resources and the scripts that
+apply them; the published `io.kubernetes` profiles describe how they are
+generated and finished in their `GENERATING.md`.
+
+Additions to generated types belong in the profile's own rules file, a copy of
+the packaged rules with `imports` and `extend` added
+([splitting.md](splitting.md), *Finishing the files*). With `--base-types`,
+the base types' parent and the requirements every resource has are stated
+there once:
+
+```yaml
+imports:
+  core:
+    - profile: com.example.base:1.0
+      namespace: ex
+extend:
+  core:
+    Resource:
+      derived_from: ex:Root
+      requirements:
+        - cluster:
+            capability: ex:KubernetesHosting
+            count_range: [1, 1]
+    NamespacedResource:
+      requirements:
+        - namespace:
+            capability: ex:Scope
+            node: Namespace
+            count_range: [0, 1]
+```
+
+```bash
+any2tosca --format kubernetes --base-types --split my-rules.yaml swagger.json \
+  --profile io.kubernetes:1.37 --manifest types.yaml -o io/kubernetes/1.37/
+```
+
+`--manifest` lists each file's node types with their group-version-kind and
+`namespaced`.

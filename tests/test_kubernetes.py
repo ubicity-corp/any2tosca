@@ -220,7 +220,8 @@ def test_kubernetes_writes_one_file_per_unit_and_a_profile(converted):
 
 def test_kubernetes_resource_node_type(converted):
     sts = _load(converted, "apps")["node_types"]["StatefulSet"]
-    assert sts["metadata"] == {GVK: {"group": "apps", "kind": "StatefulSet", "version": "v1"}}
+    assert sts["metadata"] == {GVK: {"group": "apps", "kind": "StatefulSet", "version": "v1"},
+                               "namespaced": True}
     assert set(sts["properties"]) == {"metadata", "spec"}
     assert sts["attributes"]["status"]["type"] == "StatefulSetStatus"
     assert "capabilities" not in sts and "requirements" not in sts

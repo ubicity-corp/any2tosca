@@ -64,6 +64,39 @@ imports `Core.yaml` under the namespace `core`; no unit may then take the
 namespace `core`. Under the `value` model, a unit holds its types only (see the
 README's *Relationship models*).
 
+## Finishing the files
+
+A rules file can add to the files it writes, so that what a profile adds to the
+generated types is stated once and kept at every regeneration:
+
+```yaml
+imports:
+  core:                                  # the unit whose file gets the entries
+    - profile: com.example.base:1.0
+      namespace: ex
+extend:
+  core:
+    Resource:                            # a type generated in core.yaml
+      derived_from: ex:Root
+      requirements:
+        - cluster:
+            capability: ex:KubernetesHosting
+            count_range: [1, 1]
+```
+
+- `imports` maps a unit name to import entries, each with a `url` or a
+  `profile` and an optional `namespace`. They are placed before the imports the
+  conversion writes.
+- `extend` maps a unit name to the types generated in its file, and each type
+  to TOSCA declarations merged into it:
+  - `description` and `derived_from` replace the generated value;
+  - `metadata`, `properties`, `attributes`, `capabilities`, `interfaces` and
+    `artifacts` add entries, and an entry with a generated entry's name
+    replaces it;
+  - `requirements` are added after the generated ones.
+
+  The type's keys are written in TOSCA's usual order.
+
 ## Errors
 
 The run stops before converting anything when:
@@ -78,7 +111,10 @@ The run stops before converting anything when:
 - units would import each other in a cycle, which TOSCA does not allow. The
   message names the units and, for each import in the cycle, a schema that
   causes it. `--merge-cycles` merges the units of each cycle into one, named
-  after the first of them in rule order, instead.
+  after the first of them in rule order, instead;
+- `imports` or `extend` names a unit the split does not write, or `extend`
+  names a type its file does not define, or gives a key other than those
+  above. Nothing is written.
 
 `--split` takes exactly one input file.
 

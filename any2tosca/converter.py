@@ -882,6 +882,12 @@ class Converter:
                 else:
                     to_merge_refs.append(ref)
 
+            elif (kind == "unversioned" and keyword == "allOf" and first_local_ref is None
+                  and Path(ref.partition("#")[0]).name in self._documents):
+                # Another unit of the same split: the split moved a local base
+                # there, so it stays the parent, imported under its namespace.
+                first_local_ref = ref
+
             elif kind in ("unversioned", "circular"):
                 to_merge_refs.append(ref)
 

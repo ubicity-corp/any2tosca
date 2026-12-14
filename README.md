@@ -103,6 +103,8 @@ yang2tosca server.yang -o tosca/
 | `--profile NAME:VERSION` | also package the output as a profile (see [Output as a profile](#output-as-a-profile)) |
 | `--relationship-model links\|value` | how references to node types are converted (see [Relationship models](#relationship-models)); the default is `links` for `redfish2tosca` and `value` for the others |
 | `--extension-metadata KEY` | copy schema key `KEY` (typically a vendor extension, `x-...`) into the `metadata` of the type or property it appears on; repeatable |
+| `--base-types` | add the input format's base node types and derive the node types from them; Kubernetes only (see [Kubernetes](#kubernetes)) |
+| `--manifest FILE` | also write `FILE`, listing the node types of each file written with their `metadata` |
 
 ### Several files
 
@@ -158,6 +160,24 @@ named group gives the TOSCA type name (otherwise the full schema name is used).
 A rule may set the file's import `namespace` (default: the unit name) or `skip`
 the schemas it matches. Schemas that match no rule go to the unit named by
 `default_unit`, and are an error without one.
+
+The rules file can also finish the files it writes: `imports` adds import
+entries to a file, and `extend` adds TOSCA declarations, such as requirements or
+a parent type, to the types generated in it. A profile that adds to generated
+types states its additions once, there, and regenerating keeps them.
+
+```yaml
+imports:
+  core:
+    - profile: com.example.base:1.0
+      namespace: ex
+extend:
+  core:
+    Resource:
+      derived_from: ex:Root
+      requirements:
+        - cluster: {capability: ex:KubernetesHosting, count_range: [1, 1]}
+```
 
 ```bash
 oas2tosca api.json --split rules.yaml --profile io.example:1.0 -o profile/
@@ -333,8 +353,12 @@ oas2tosca --kubernetes swagger.json --profile io.kubernetes:1.37 -o io/kubernete
   warning.
 - Resources (schemas posted to a collection) become node types. Their
   `x-kubernetes-group-version-kind` becomes a `metadata` map, with `group: ''`
-  for the core group; `apiVersion` and `kind`, which the type determines, are
-  not properties; and `status` is an attribute.
+  for the core group, and `namespaced` says whether the resource is created in
+  a namespace; `apiVersion` and `kind`, which the type determines, are not
+  properties; and `status` is an attribute.
+- With `--base-types`, every resource derives from `Resource` or, when
+  namespaced, from `NamespacedResource`, both in `core.yaml`; `Resource` holds
+  the `metadata` property the resources share.
 - `x-kubernetes-list-type`, `x-kubernetes-list-map-keys` and
   `x-kubernetes-map-type` become property `metadata`.
 - A resource embedded in another schema (a `StatefulSet`'s

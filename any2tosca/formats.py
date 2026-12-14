@@ -25,7 +25,7 @@ import yaml
 from .converter import Conventions
 from .kubernetes import EXTENSION_METADATA as KUBERNETES_EXTENSION_METADATA
 from .kubernetes import RULES_PATH as KUBERNETES_RULES_PATH
-from .kubernetes import KubernetesNormalizer
+from .kubernetes import KubernetesNormalizer, add_base_types
 from .openapi import OpenAPIExtractor
 from .redfish import RedfishNormalizer
 from .yang import YANGNormalizer
@@ -65,6 +65,7 @@ class InputFormat:
     required_relationship_model: str | None = None  # the only model the format accepts
     split_rules: Path | None = None             # used when --split is not given
     allow_skipped_refs: bool = False            # references to skipped definitions only warn
+    base_types: Callable[[Normalized], Normalized] | None = None  # run under --base-types
 
     def normalize(self, document: Any, path: Path) -> Normalized:
         """Run the format's normalizers on a loaded document."""
@@ -110,9 +111,18 @@ def _openapi(document: Any, path: Path) -> Normalized:
     return Normalized(root, frozenset(names), title or path.stem)
 
 
-def _kubernetes(previous: Normalized, path: Path) -> Normalized:
-    root, names = KubernetesNormalizer().normalize(previous.root_schema, previous.node_type_names)
-    return Normalized(root, frozenset(names), previous.top_level_name)
+def _kubernetes(document: Any, path: Path) -> Normalized:
+    extractor = OpenAPIExtractor()
+    root, names = extractor.extract(document)
+    root, names = KubernetesNormalizer().normalize(
+        root, names, extractor.collection_paths(document))
+    title = (document.get("info") or {}).get("title")
+    return Normalized(root, frozenset(names), title or path.stem)
+
+
+def _kubernetes_base_types(normalized: Normalized) -> Normalized:
+    root, names = add_base_types(normalized.root_schema, normalized.node_type_names)
+    return Normalized(root, frozenset(names), normalized.top_level_name)
 
 
 def _yang(path: Path, _: Path) -> Normalized:
@@ -143,7 +153,7 @@ OPENAPI = InputFormat(
 
 KUBERNETES = InputFormat(
     name="kubernetes", label="OpenAPI", extensions=(".json", ".yaml", ".yml"),
-    load=load_json_or_yaml, normalizers=(_openapi, _kubernetes), parse_errors=_JSON_ERRORS,
+    load=load_json_or_yaml, normalizers=(_kubernetes,), parse_errors=_JSON_ERRORS,
     conventions=Conventions(relationship_model="value",
                             extension_metadata=KUBERNETES_EXTENSION_METADATA),
     required_relationship_model="value", split_rules=KUBERNETES_RULES_PATH,
@@ -151,6 +161,7 @@ KUBERNETES = InputFormat(
     # JobSchedulingConfiguration uses scheduling.k8s.io/v1alpha3 types); those
     # fields fall back to their JSON type.
     allow_skipped_refs=True,
+    base_types=_kubernetes_base_types,
 )
 
 YANG = InputFormat(

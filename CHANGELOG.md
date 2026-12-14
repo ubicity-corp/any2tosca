@@ -9,6 +9,19 @@ What changed in each release, and what to do about it.
   It converts exactly as the format's own command does (`--format kubernetes`
   is `oas2tosca --kubernetes`), and the relationship model defaults to the
   format's. The other commands are unchanged.
+- **Kubernetes: `namespaced` metadata.** Each resource node type says whether
+  it is created in a namespace, read from the collection paths that create it.
+- **`--base-types`** (Kubernetes): every resource derives from `Resource` or
+  `NamespacedResource`, generated in `core.yaml`, which hold the `metadata`
+  property the resources share.
+- **Finishing the files from the rules file.** `imports` adds import entries to
+  a unit's file, and `extend` merges TOSCA declarations (a parent type,
+  requirements, interfaces, ...) into the types generated in it.
+- **`--manifest FILE`** lists the node types of each file written, with their
+  metadata.
+- **Fix:** with `--split`, an `allOf` whose single reference the split places
+  in another unit is that type's parent (`derived_from: core:Resource`); its
+  properties were merged in instead.
 
 ## 1.0.0
 
