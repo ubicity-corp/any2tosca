@@ -2,7 +2,10 @@
 
 What changed in each release, and what to do about it.
 
-## Unreleased
+## 1.1.0
+
+New options and Kubernetes finishing; output without the new options changes
+only by the `namespaced` metadata on Kubernetes resources. Since 1.0.0:
 
 - **`any2tosca --format`** reaches every input format from one command:
   `jsonschema` (the default), `openapi`, `kubernetes`, `redfish` and `yang`.

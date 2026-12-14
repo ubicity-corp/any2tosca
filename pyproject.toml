@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "any2tosca"
-version = "1.0.0"
+version = "1.1.0"
 description = "Convert JSON Schema, OpenAPI (including the Kubernetes specification), Redfish and YANG schemas to TOSCA 2.0 node types and data types"
 readme = "README.md"
 license = "Apache-2.0"
