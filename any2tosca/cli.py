@@ -18,6 +18,7 @@ __email__ = "info@ubicity.com"
 
 import argparse
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -124,6 +125,12 @@ def _make_parser(
         help="Also write profile.yaml, importing every file written, and TOSCA.meta, "
              "packaging the output directory as profile NAME:VERSION.",
     )
+    split.add_argument(
+        "--csar",
+        metavar="FILE",
+        help="With --profile, also write the profile as the CSAR FILE: TOSCA.meta, "
+             "profile.yaml and every file it imports from the output directory.",
+    )
     return parser
 
 
@@ -159,6 +166,8 @@ def _split_args_error(args: argparse.Namespace, input_files: list[Path]) -> str 
     """Return an error message if the multi-output options are used incorrectly."""
     if args.profile and ":" not in args.profile:
         return f"--profile takes NAME:VERSION, not '{args.profile}'."
+    if args.csar and not args.profile:
+        return "--csar requires --profile."
     if (args.merge_cycles or args.allow_skipped_refs) and not args.split:
         return "--merge-cycles and --allow-skipped-refs require --split."
     if args.split and len(input_files) != 1:
@@ -266,6 +275,53 @@ def _write_profile(names: list[str], profile: str, out_dir: Path) -> None:
     )
 
 
+def _csar_members(out_dir: Path) -> tuple[list[str], list[str]]:
+    """The files of the profile in *out_dir*: TOSCA.meta, profile.yaml and every file it
+    imports by relative URL, transitively; and the imported files *out_dir* lacks."""
+    members, missing = ["TOSCA.meta", "profile.yaml"], []
+    pending = ["profile.yaml"]
+    while pending:
+        doc = yaml.safe_load((out_dir / pending.pop()).read_text(encoding="utf-8")) or {}
+        for entry in doc.get("imports") or []:
+            url = entry.get("url") if isinstance(entry, dict) else entry
+            if not isinstance(url, str) or "://" in url or url.startswith("/"):
+                continue
+            if url in members or url in missing:
+                continue
+            if (out_dir / url).is_file():
+                members.append(url)
+                pending.append(url)
+            else:
+                missing.append(url)
+    return members, missing
+
+
+def _write_csar(path: Path, out_dir: Path) -> str | None:
+    """Write the profile in *out_dir* as the CSAR *path*; return an error message if the
+    profile imports a file *out_dir* does not hold."""
+    members, missing = _csar_members(out_dir)
+    if missing:
+        return ("the CSAR is not written: the profile imports files the output directory "
+                f"does not hold: {', '.join(sorted(missing))}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as csar:
+        for name in members:
+            csar.write(out_dir / name, name)
+    return None
+
+
+def _finish_profile(args: argparse.Namespace, out_dir: Path) -> int:
+    """With --csar, write the CSAR of the profile just written; return the exit code."""
+    if not args.csar:
+        return 0
+    error = _write_csar(Path(args.csar), out_dir)
+    if error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    print(f"  → {args.csar}")
+    return 0
+
+
 def _manifest_entry(tosca_doc: dict[str, Any]) -> dict[str, Any]:
     """A written file's node types, each with its metadata."""
     return {name: dict(decl.get("metadata") or {})
@@ -368,6 +424,8 @@ def _run_split(
     if args.profile:
         _write_profile([u.tosca_file for u in split.units], args.profile, out_dir)
         print(f"  → {out_dir / 'profile.yaml'}")
+        if _finish_profile(args, out_dir):
+            return 1
     print(f"\n✅  {len(split.units)} file(s) written to: {out_dir}/")
     return 0
 
@@ -446,6 +504,8 @@ def run(fmt: InputFormat, args: argparse.Namespace) -> int:
         if missing:
             print("Warning: the profile imports files this run did not write; "
                   f"provide them beside profile.yaml: {', '.join(missing)}", file=sys.stderr)
+        if _finish_profile(args, out_dir):
+            return 1
     print(f"\n✅  {written} file(s) written to: {out_dir}/")
     if errors:
         print(f"⚠   {errors} file(s) had errors and were skipped.", file=sys.stderr)

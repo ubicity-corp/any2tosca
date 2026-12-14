@@ -101,6 +101,7 @@ yang2tosca server.yang -o tosca/
 | `-v`, `--verbose` | list the types as they are converted |
 | `--format FORMAT` | `any2tosca` only: the input format, `jsonschema` (default), `openapi`, `kubernetes`, `redfish` or `yang` |
 | `--profile NAME:VERSION` | also package the output as a profile (see [Output as a profile](#output-as-a-profile)) |
+| `--csar FILE` | with `--profile`, also write the profile as the CSAR `FILE` |
 | `--relationship-model links\|value` | how references to node types are converted (see [Relationship models](#relationship-models)); the default is `links` for `redfish2tosca` and `value` for the others |
 | `--extension-metadata KEY` | copy schema key `KEY` (typically a vendor extension, `x-...`) into the `metadata` of the type or property it appears on; repeatable |
 | `--base-types` | add the input format's base node types and derive the node types from them; Kubernetes only (see [Kubernetes](#kubernetes)) |
@@ -125,6 +126,16 @@ the `links` relationship model; place it beside `profile.yaml`.
 
 ```bash
 yang2tosca models/ --profile com.example.network:1.0 -o profile/
+```
+
+`--csar FILE` also writes the profile as one CSAR file: a zip archive of
+`TOSCA.meta`, `profile.yaml` and every file `profile.yaml` imports from the
+output directory, the files placed beside it included. Other files in the output
+directory are left out. The CSAR is not written when the profile imports a file
+the output directory does not hold.
+
+```bash
+yang2tosca models/ --profile com.example.network:1.0 --csar network.csar -o profile/
 ```
 
 [tosca-core](https://github.com/ubicity-corp/tosca-core) checks the result

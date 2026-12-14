@@ -52,7 +52,7 @@ This is a Python package that converts JSON Schema documents (and Redfish, OpenA
    - Named definitions in `definitions`/`$defs` are processed first.
    - Top-level schema is added if it has `type: object` or `properties`.
    - Returns `ConversionResult` (data, node, relationship, interface and capability types, imports, `caps_file`).
-5. `build_tosca_document(...)` wraps in `tosca_definitions_version: tosca_2_0`; with `--split`, the rules' `imports`/`extend` finish each unit's document; one YAML file per input or per unit, plus `<name>_caps.yaml` under `links`; `--profile` adds `profile.yaml` and `TOSCA.meta`; `--manifest FILE` lists each file's node types and their metadata.
+5. `build_tosca_document(...)` wraps in `tosca_definitions_version: tosca_2_0`; with `--split`, the rules' `imports`/`extend` finish each unit's document; one YAML file per input or per unit, plus `<name>_caps.yaml` under `links`; `--profile` adds `profile.yaml` and `TOSCA.meta`, and `--csar FILE` zips them with every file `profile.yaml` imports from the output directory; `--manifest FILE` lists each file's node types and their metadata.
 
 **Key design decisions:**
 

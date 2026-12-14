@@ -19,6 +19,8 @@ What changed in each release, and what to do about it.
   requirements, interfaces, ...) into the types generated in it.
 - **`--manifest FILE`** lists the node types of each file written, with their
   metadata.
+- **`--csar FILE`** writes the `--profile` output as one CSAR file, ready to
+  onboard or share.
 - **Fix:** with `--split`, an `allOf` whose single reference the split places
   in another unit is that type's parent (`derived_from: core:Resource`); its
   properties were merged in instead.

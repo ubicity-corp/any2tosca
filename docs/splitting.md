@@ -126,3 +126,4 @@ The run stops before converting anything when:
 | `--merge-cycles` | merge units that would import each other in a cycle, instead of failing |
 | `--allow-skipped-refs` | warn, instead of failing, when a converted schema refers to a skipped one |
 | `--profile NAME:VERSION` | also write `profile.yaml` and `TOSCA.meta` |
+| `--csar FILE` | with `--profile`, also write the profile as the CSAR `FILE` |
