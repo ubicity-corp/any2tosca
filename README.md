@@ -1,5 +1,7 @@
 # any2tosca
 
+[![PyPI](https://img.shields.io/pypi/v/any2tosca)](https://pypi.org/project/any2tosca/)
+
 any2tosca turns the schemas you already have into
 [TOSCA 2.0](https://docs.oasis-open.org/tosca/TOSCA/) types. API definitions,
 hardware models and network data models already describe the resources a

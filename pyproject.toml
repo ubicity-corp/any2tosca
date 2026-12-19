@@ -47,6 +47,7 @@ yang2tosca = "any2tosca.cli:yang_entry"
 
 [project.urls]
 Homepage = "https://github.com/ubicity-corp/any2tosca"
+Website  = "https://ubicity.com/any2tosca-1-0.html"
 Documentation = "https://github.com/ubicity-corp/any2tosca/blob/master/README.md"
 Changelog = "https://github.com/ubicity-corp/any2tosca/blob/master/CHANGELOG.md"
 Issues   = "https://github.com/ubicity-corp/any2tosca/issues"
